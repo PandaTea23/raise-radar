@@ -1,0 +1,66 @@
+# Every morning: look for new rounds that match watch.yml, and open one issue per round worth acting on.
+# Runs only in a PRIVATE copy (the run refuses in a public one) and does nothing while watch.yml is empty.
+name: daily
+
+on:
+  schedule:
+    - cron: "17 13 * * *"   # 13:17 UTC: 5:17 AM Pacific in winter, 8:17 AM Eastern. Change it to suit you.
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Test run: show what it would alert, open no issues, save nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write   # save state/ (what was already alerted)
+  issues: write     # one issue per alert
+  models: read      # free GitHub Models for reading stories and writing drafts
+
+concurrency:
+  group: raise-radar-daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: sec-${{ github.run_id }}
+          restore-keys: sec-
+      - name: Network file from secret (optional)
+        env:
+          CONNECTIONS_CSV_B64: ${{ secrets.LINKEDIN_CONNECTIONS_CSV_B64 }}
+        run: |
+          if [ -n "$CONNECTIONS_CSV_B64" ]; then mkdir -p network && echo "$CONNECTIONS_CSV_B64" | base64 -d > network/Connections.csv; fi
+      - name: Find rounds
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          GITHUB_MODEL: ${{ vars.GITHUB_MODEL }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then node src/cli.ts run --dry-run; else node src/cli.ts run; fi
+      - name: Save what was alerted
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        run: |
+          git config user.name "raise-radar"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "raise-radar: state $(date -u +%F)"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          exit 1

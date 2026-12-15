@@ -1,0 +1,20 @@
+# What raise-radar watches for you. It starts empty, so a run does nothing until you fill it in.
+# Lists can be written [a, b] or one item per line with "- ".
+
+me:
+  name: ""     # how drafts are signed, e.g. Jane Doe
+  pitch: ""    # one line on what you're building, e.g. software that plans labor for warehouses
+
+watch:
+  sectors: []     # software, health, climate, fintech, industrial, consumer, services (aliases like ai, biotech, robotics work)
+  keywords: []    # extra words to look for in funding news, e.g. [warehouse, freight]
+  round_size:     # leave out to see every size
+    min:          # e.g. 2M
+    max:          # e.g. 50M
+  states: []      # two-letter US states, e.g. [CA, NY]; empty = everywhere
+  firms: []       # firms whose new deals you always want, e.g. [Sequoia Capital, Founders Fund]
+  companies: []   # companies whose next round you always want
+  ignore: []      # words that drop a round, e.g. [crypto, real estate]
+
+lookback_days: 3  # how far back each daily run looks
+news_feeds: []    # extra RSS feeds of funding news
