@@ -1,0 +1,2 @@
+# State files only ever gain lines: when two runs save at once, keep both sides instead of conflicting.
+state/*.jsonl merge=union
