@@ -59,7 +59,9 @@ export function summaryMarkdown(s: RunSummary, dry: boolean): string {
   const out = [`## raise-radar ${s.date}${dry ? " (test run: nothing sent)" : ""}`, ""];
   const l = s.looked;
   out.push(`Looked at ${l.rounds} rounds since ${s.since}: ${s.alerts.length} worth acting on, ${l.noLead} with no identifiable lead partner, ${l.seen} already alerted.`);
-  for (const p of s.problems) out.push(`- ⚠ ${safe(p)}`);
+  const counts = new Map<string, number>();
+  for (const p of s.problems) counts.set(p, (counts.get(p) ?? 0) + 1);
+  for (const [p, n] of counts) out.push(`- ⚠ ${safe(p)}${n > 1 ? ` (${n} times)` : ""}`);
   out.push("");
   for (const a of s.alerts) out.push(alertMarkdown(a), "", "---", "");
   if (!s.alerts.length) out.push("Nothing new today.");

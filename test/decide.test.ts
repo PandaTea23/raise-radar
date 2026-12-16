@@ -63,3 +63,11 @@ test("text from filings can't ping people or inject HTML into the issue", () => 
   assert.ok(!md.includes("@everyone"));
   assert.ok(!md.includes("<img"));
 });
+
+test("a failing AI is switched off after two errors, so one bad key doesn't stall the run", async () => {
+  const { withBreaker } = await import("../src/llm/index.ts");
+  let calls = 0;
+  const bad = withBreaker({ name: "x", extract: async () => { calls++; throw new Error("401"); }, draft: async () => { calls++; throw new Error("401"); } });
+  for (let i = 0; i < 5; i++) await bad.extract("t", "t").catch(() => {});
+  assert.equal(calls, 2);
+});

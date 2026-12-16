@@ -15,7 +15,6 @@ on:
 permissions:
   contents: write   # save state/ (what was already alerted)
   issues: write     # one issue per alert
-  models: read      # free GitHub Models for reading stories and writing drafts
 
 concurrency:
   group: raise-radar-daily
@@ -31,7 +30,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci && mkdir -p .cache
       - uses: actions/cache@v4
         with:
           path: .cache
@@ -49,7 +48,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
-          GITHUB_MODEL: ${{ vars.GITHUB_MODEL }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: |

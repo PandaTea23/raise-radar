@@ -1,11 +1,11 @@
 // Accuracy check on rounds whose lead firm is known from the news.
 //   node scripts/backtest.ts scripts/rounds-2026q4.json
 // Each row: {"c": company, "d": announcement week (YYYY-MM-DD), "f": [lead firms]}. For each round it searches the
-// news (free), reads the stories with the free rules (or GitHub Models when USE_LLM=1 and GITHUB_TOKEN is set),
+// news (free), reads the stories with the free rules (or Claude when USE_LLM=1 and ANTHROPIC_API_KEY is set),
 // finds the company's SEC filing, works out the lead, and scores the result against the known lead firms.
 import { readFileSync } from "node:fs";
 import { findLeads, bestLead } from "../src/leads.ts";
-import { githubModelsLlm } from "../src/llm/github-models.ts";
+import { claudeLlm } from "../src/llm/claude.ts";
 import { companyKey, sameFirm } from "../src/names.ts";
 import { SecClient } from "../src/sec/edgar.ts";
 import { articleText, companyFromTitle, newsSearch, readStory } from "../src/sources/news.ts";
@@ -17,7 +17,7 @@ const file = process.argv[2] ?? "scripts/rounds-2026q4.json";
 const rounds: { c: string; d: string; f: string[] }[] = JSON.parse(readFileSync(file, "utf8"));
 const edgar = new SecClient(process.env.SEC_USER_AGENT, ".cache/sec");
 const state = new State(".cache/backtest");
-const llm = process.env.USE_LLM && process.env.GITHUB_TOKEN ? githubModelsLlm(process.env) : null;
+const llm = process.env.USE_LLM && process.env.ANTHROPIC_API_KEY ? claudeLlm(process.env) : null;
 const today = new Date().toISOString().slice(0, 10);
 
 async function page(u: string) {

@@ -10,7 +10,7 @@ It finds the round, works out which partner led it or joined the board, finds wh
 
 It's built for one person at a time: your own watch list, your own network file and your own private copy. There is no shared database. It only looks things up for what you watch.
 
-**It costs $0 to run.** It uses public SEC filings, public news search, GitHub's free scheduler and GitHub's free AI models. Paid add-ons are optional (see [Costs](#costs)).
+**It costs $0 to run.** It uses public SEC filings, public news search, GitHub's free scheduler, and rules and templates instead of an AI. Paid add-ons are optional (see [Costs](#costs)).
 
 ---
 
@@ -69,12 +69,11 @@ After that it runs every morning on its own. Change the time in `.github/workflo
 | | What you get | Cost |
 |---|---|---|
 | **Default** | SEC filings + news search and feeds, rule-based reading, template drafts | $0 |
-| | + GitHub Models in Actions (automatic): an AI model reads stories and writes drafts | $0 (rate-limited) |
 | `ANTHROPIC_API_KEY` secret | Claude reads stories and writes drafts | about $5–15/month on the default `claude-opus-5-5`; under $1 on `claude-haiku-5-5` (set the variable `ANTHROPIC_MODEL`) |
 | `EXA_API_KEY` secret | News search beyond the feeds | pay per search, about 5–10 searches a day; new accounts start with free credit |
 | `SLACK_WEBHOOK_URL` secret | A morning summary in Slack | $0 |
 
-Everything turns on when its key exists. There are no settings to flip. Private repos get 2,000 free Actions minutes a month, and a daily run uses about 1–2.
+Everything turns on when its key exists. There are no settings to flip. Private repos get 2,000 free Actions minutes a month; a daily run took about 2–4 minutes in testing (60–120 a month).
 
 With Claude on Opus or Sonnet, refusal fallbacks are on: if a request is declined, Anthropic retries it on a fallback model. Haiku has none.
 
@@ -101,7 +100,7 @@ Every part sits behind a small interface in [`src/types.ts`](src/types.ts), and 
 | Where rounds come from | `RoundsSource` | SEC Form D, news feeds | your CRM's deal feed, a paid data API |
 | Who you know | `NetworkSource` | LinkedIn export | your CRM contacts, your email contacts, Affinity |
 | Where alerts go | `Notifier` | GitHub issues, daily file, Slack | your Slack bot with buttons, your database, email |
-| The AI | `Llm` | Claude, GitHub Models, none | any model |
+| The AI | `Llm` | Claude, or none (rules + templates) | any model |
 
 ```ts
 import { run, loadConfig, SecClient, State, secRounds, newsRounds, pickLlm } from "./src/index.ts";
@@ -138,7 +137,7 @@ Measured on real rounds, free setup, no AI. The scripts are in `scripts/`.
 - **A 14-day test run** (sectors software and industrial, two firms watched): 91 rounds found, 11 alerts. Of the 10 people named, 7 checked out against public sources (person at that firm, firm backed that company). One was the right person reached through another of their funds, one couldn't be checked, and one was a same-name mismatch, since fixed.
 - **27 large rounds from Crunchbase's weekly lists** (Oct–Dec 2026): the news search found coverage for most, and the free reader named the right lead firm in 12 of the 14 it read within the date window. It rarely names the partner (2 of 27): big-round write-ups often don't, and 19 of the 27 companies had no SEC filing to check.
 
-So: expect it to tell you **which firm** led most rounds it alerts on, and **which partner** for a smaller share, mostly seed to Series B companies that file with the SEC. The AI reader (GitHub Models or Claude) is better at pulling partner names out of articles than the rules are.
+So: expect it to tell you **which firm** led most rounds it alerts on, and **which partner** for a smaller share, mostly seed to Series B companies that file with the SEC. Claude (optional) is better at pulling partner names out of articles than the rules are.
 
 ## What it can't do (yet)
 
@@ -147,7 +146,7 @@ So: expect it to tell you **which firm** led most rounds it alerts on, and **whi
 - **Fund investors (LPs) are mostly not public.** A fund's own Form D lists its partners, not who put money in. Public pension reports cover some, but this doesn't read them yet.
 - **Filings arrive up to 15 days after a round closes, and many companies never file** (19 of 27 large rounds in the test had none). News fills the gap when it exists.
 - **Fund filings name senior partners, not everyone.** Newer partners often appear on no fund filing, so the SEC alone can't tie them to their firm. When the news names the firm, the new director on that round's filing is shown as "likely theirs" and flagged as inferred.
-- **Rule-based reading only catches clearly written stories.** Add GitHub Models (free) or Claude to read the rest.
+- **Rule-based reading only catches clearly written stories.** Add Claude to read the rest.
 
 ## Privacy and rules
 

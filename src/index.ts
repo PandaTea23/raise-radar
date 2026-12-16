@@ -14,9 +14,8 @@ export { newsRounds, readFeed, readStory, watchMatch, FEEDS } from "./sources/ne
 export { findLeads, bestLead } from "./leads.ts";
 export { findPaths } from "./paths.ts";
 export { linkedinCsv, readConnections } from "./network/linkedin-csv.ts";
-export { pickLlm } from "./llm/index.ts";
+export { pickLlm, withBreaker } from "./llm/index.ts";
 export { claudeLlm } from "./llm/claude.ts";
-export { githubModelsLlm } from "./llm/github-models.ts";
 export { makeDraft, templateDraft, draftFacts } from "./draft.ts";
 export { dailyFile, slackWebhook } from "./notify/basic.ts";
 export { githubIssues } from "./notify/github.ts";
