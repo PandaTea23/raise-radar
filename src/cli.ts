@@ -20,7 +20,7 @@ import { findPaths } from "./paths.ts";
 import { run } from "./pipeline.ts";
 import { SecClient } from "./sec/edgar.ts";
 import { boardSeats, fundTies } from "./sec/people.ts";
-import { FEEDS, newsRounds, readFeed } from "./sources/news.ts";
+import { FEEDS, newsRounds, newsSearch, readFeed } from "./sources/news.ts";
 import { secRounds } from "./sources/sec-rounds.ts";
 import { State } from "./state.ts";
 import { companyKey, keyOfFullName } from "./names.ts";
@@ -81,6 +81,7 @@ async function cmdDoctor() {
       ok(`SEC search answers (${hits.length} fund filings this week)`);
     } catch (e) { bad(`SEC search failed: ${(e as Error).message}`); }
   }
+  try { ok(`news search answers (${(await newsSearch('startup raises "led by"')).length} stories)`); } catch { note("news search unavailable right now; the feeds below still work"); }
   for (const f of [...FEEDS, ...cfg.watch.feeds]) {
     try { ok(`news feed ${new URL(f).host}: ${(await readFeed(f)).length} stories`); } catch { note(`news feed unavailable right now: ${f}`); }
   }

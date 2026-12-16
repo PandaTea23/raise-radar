@@ -23,6 +23,7 @@ export function githubModelsLlm(env: Record<string, string | undefined>): Llm {
     });
     if (r.status === 429) throw new Error("GitHub Models daily limit reached");
     if (!r.ok) throw new Error(`GitHub Models ${r.status}`);
+    if (!(r.headers.get("content-type") ?? "").includes("json")) throw new Error("GitHub Models gave an answer that isn't JSON (blocked network?)");
     const data = await r.json();
     try { return JSON.parse(data.choices?.[0]?.message?.content ?? "null"); } catch { return null; }
   }

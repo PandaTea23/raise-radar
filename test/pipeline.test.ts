@@ -13,19 +13,19 @@ import { FakeEdgar, config, formD, hit, person, tmp } from "./helpers.ts";
 
 // A small SEC world:
 //   Acme Robotics raised; Jane Park is a NEW director (not on Acme's 2024 filing).
-//   Jane Park is listed on Northzone's fund filings, same city.
+//   Jane Park is listed on Northzone's fund filings, same city (Menlo Park; the company is in San Francisco).
 //   Jane is also on Beta Freight's board, where Sam Rivera is CEO. You know Sam.
 function world() {
   const acme = formD({ accession: "A-26", cik: "1", name: "Acme Robotics, Inc.", soldUsd: 12e6, people: [
-    person("Ann", "Lee", ["Executive Officer", "Director"]), person("Jane", "Park", ["Director"]),
+    person("Ann", "Lee", ["Executive Officer", "Director"]), person("Jane", "Park", ["Director"], { city: "Menlo Park" }),
   ] });
   const acmeOld = formD({ accession: "A-24", cik: "1", name: "Acme Robotics, Inc.", people: [person("Ann", "Lee", ["Executive Officer", "Director"])] });
   const fund = formD({ accession: "F-1", cik: "9", name: "Northzone X, L.P.", industry: "Pooled Investment Fund", people: [person("Jane", "Park", ["Executive Officer"]), person("Lu", "Chen", ["Executive Officer"])] });
-  const beta = formD({ accession: "B-25", cik: "2", name: "Beta Freight Inc.", people: [person("Sam", "Rivera", ["Executive Officer", "Director"], { clarification: "CEO" }), person("Jane", "Park", ["Director"])] });
+  const beta = formD({ accession: "B-25", cik: "2", name: "Beta Freight Inc.", people: [person("Sam", "Rivera", ["Executive Officer", "Director"], { clarification: "CEO" }), person("Jane", "Park", ["Director"], { city: "Menlo Park" })] });
   const edgar = new FakeEdgar(
     [
       { hit: hit({ accession: "A-26", cik: "1", name: "Acme Robotics, Inc.", date: "2026-12-10" }), text: ["Other Technology", "Acme Robotics", "Jane Park", "Ann Lee"] },
-      { hit: hit({ accession: "F-1", cik: "9", name: "Northzone X, L.P.", date: "2025-03-01", isFund: true }), text: ["Northzone", "Jane Park", "Lu Chen"] },
+      { hit: hit({ accession: "F-1", cik: "9", name: "Northzone X, L.P.", date: "2025-03-01", isFund: true, location: "Menlo Park, CA" }), text: ["Northzone", "Jane Park", "Lu Chen"] },
       { hit: hit({ accession: "B-25", cik: "2", name: "Beta Freight Inc.", date: "2025-06-01" }), text: ["Beta Freight", "Jane Park", "Sam Rivera"] },
     ],
     { "A-26": acme, "A-24": acmeOld, "F-1": fund, "B-25": beta },
@@ -39,7 +39,7 @@ const capture = (): Notifier & { got?: RunSummary } => {
   return n;
 };
 
-test("a new director on one firm's fund filings, same city, is a confirmed lead", async () => {
+test("a new director on one firm's fund filings, same city, is a likely lead; the news naming that firm confirms it", async () => {
   const root = tmp();
   const edgar = world();
   const state = new State(root);
@@ -48,9 +48,39 @@ test("a new director on one firm's fund filings, same city, is a confirmed lead"
   assert.ok(round.directors.find((d) => d.name === "Jane Park")?.isNew);
   const leads = await findLeads(round, edgar, state, "2026-12-12");
   assert.equal(leads[0].person, "Jane Park");
-  assert.equal(leads[0].confidence, "confirmed");
+  assert.equal(leads[0].confidence, "likely");
   assert.match(leads[0].firm!, /Northzone/);
   assert.equal(leads[0].joinedBoard, true);
+  const withNews = await findLeads({ ...round, leadFirms: ["Northzone"] }, edgar, state, "2026-12-12");
+  assert.equal(withNews[0].person, "Jane Park");
+  assert.equal(withNews[0].confidence, "confirmed");
+});
+
+test("a director already on the board is not this round's lead when the news names another firm", async () => {
+  const root = tmp();
+  const edgar = world();
+  const state = new State(root);
+  const [round] = await secRounds(edgar, state).find(config(root), "2026-12-09");
+  round.directors = round.directors.map((d) => ({ ...d, isNew: false }));
+  const leads = await findLeads({ ...round, leadFirms: ["Other Fund"] }, edgar, state, "2026-12-12");
+  assert.equal(leads.filter((l) => l.person && l.confidence !== "unknown").length, 0);
+});
+
+test("news names the lead firm and the filing adds one director with no public fund ties: likely theirs, flagged as inferred", async () => {
+  const root = tmp();
+  const edgar = world();
+  const round: Round = { id: "x", company: "Gamma Inc.", companyKey: "gamma", date: "2026-12-10", leadFirms: ["Benchmark"], namedPartners: [], earlierFilings: 1,
+    directors: [{ name: "Chris Doe", key: "chris|doe", officer: false, isNew: true, state: "CA" }, { name: "Ann Lee", key: "ann|lee", officer: true, isNew: false }],
+    sources: [{ kind: "news", url: "n", date: "2026-12-08" }, { kind: "sec", url: "s", date: "2026-12-10" }], why: [] };
+  const [lead] = await findLeads(round, edgar, new State(root), "2026-12-12");
+  assert.equal(lead.person, "Chris Doe");
+  assert.equal(lead.firm, "Benchmark");
+  assert.equal(lead.confidence, "likely");
+  assert.ok(lead.evidence.some((e) => /inferred/.test(e)));
+  // The same filing from two months before the news is an earlier round: no inference.
+  const old = { ...round, sources: [{ kind: "news" as const, url: "n", date: "2026-12-08" }, { kind: "sec" as const, url: "s", date: "2026-10-01" }] };
+  const leads = await findLeads(old, edgar, new State(root), "2026-12-12");
+  assert.equal(leads.filter((l) => l.person).length, 0);
 });
 
 test("the firm alone is never turned into a guessed partner", async () => {
@@ -117,4 +147,41 @@ test("the shipped watch.yml is blank, so a fresh copy does nothing until you fil
   const cfg = loadConfig(path.join(import.meta.dirname, ".."));
   assert.ok(watchIsEmpty(cfg.watch));
   assert.equal(cfg.me.name, "");
+});
+
+test("partner unknown but you know someone at the lead firm: alert with an ask to them", async () => {
+  const root = tmp();
+  mkdirSync(path.join(root, "network"));
+  writeFileSync(path.join(root, "network", "Connections.csv"), "First Name,Last Name,URL,Email Address,Company,Position,Connected On\nLu,Chen,https://www.linkedin.com/in/lu,,Northzone,Partner,01 Jan 2025\n");
+  const news: Round = { id: "news:zed", company: "Zed Labs", companyKey: "zed", date: "2026-12-11", amountUsd: 8e6, leadFirms: ["Northzone"], namedPartners: [], directors: [], sources: [{ kind: "news", url: "https://n", date: "2026-12-11" }], why: ['mentions "software"'] };
+  const edgar = world(), state = new State(root);
+  const s = await run(config(root), { edgar, state, llm: null, network: linkedinCsv(root, {}), sources: [{ name: "news", find: async () => [news] }], notifiers: [], problems: [] });
+  assert.equal(s.alerts.length, 1);
+  assert.equal(s.alerts[0].paths[0].via?.name, "Lu Chen");
+  assert.equal(s.alerts[0].paths[0].check, undefined, "company on the export matches the firm");
+  assert.match(s.alerts[0].draft!.subject, /Who at Northzone led Zed Labs/);
+});
+
+test("a director whose address is just the company's own needs a clear firm with several filings", async () => {
+  const root = tmp();
+  const edgar = world();
+  const state = new State(root);
+  const [round] = await secRounds(edgar, state).find(config(root), "2026-12-09");
+  // Same person, but the filing gives her the company's address: one fund filing isn't enough to trust.
+  round.directors = round.directors.map((d) => (d.key === "jane|park" ? { ...d, city: round.city, state: round.state } : d));
+  const leads = await findLeads(round, edgar, state, "2026-12-12");
+  assert.equal(leads.filter((l) => l.person && l.confidence !== "unknown").length, 0);
+});
+
+test("a partner of a firm you watch, on a new filing, is a confirmed lead", async () => {
+  const root = tmp();
+  const edgar = world();
+  const state = new State(root);
+  const rounds = await secRounds(edgar, state).find(config(root, { sectors: [], firms: ["Northzone"] }), "2026-12-09");
+  const acme = rounds.find((r) => r.company.startsWith("Acme"))!;
+  assert.deepEqual(acme.watchedPartners?.map((w) => w.name), ["Jane Park"]);
+  const [lead] = await findLeads(acme, edgar, state, "2026-12-12");
+  assert.equal(lead.person, "Jane Park");
+  assert.equal(lead.confidence, "confirmed");
+  assert.ok(lead.evidence.some((e) => /you watch Northzone/.test(e)));
 });

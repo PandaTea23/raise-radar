@@ -23,6 +23,7 @@ export interface BoardSeat {
   cik: string;
   date: string;
   role: "director" | "officer" | "promoter";
+  state?: string;         // the person's state on that filing (their office), to tell apart people with the same name
   others: { name: string; key: string; role: "director" | "officer" | "promoter"; title?: string }[];
 }
 
@@ -37,7 +38,22 @@ const YEARS_BACK = 10;
 /** Fund families whose Form Ds list this person, most filings first. */
 export async function fundTies(edgar: Edgar, state: State, name: string, today: string): Promise<FundTie[]> {
   return state.remember(`fundTies:${keyOfFullName(name) ?? name.toLowerCase()}`, async () => {
-    const hits = (await edgar.search(`"${name}"`, daysBefore(today, 365 * YEARS_BACK), today, 300)).filter((h) => h.isFund);
+    let hits = (await edgar.search(`"${name}"`, daysBefore(today, 365 * YEARS_BACK), today, 300)).filter((h) => h.isFund);
+    // Filings often add a middle name ("Eric J. Vishria"), which the exact phrase misses. Search both words, then
+    // open each fund's filing and keep it only if the person is really listed (the words can sit apart).
+    const words = name.trim().split(/\s+/);
+    const key = keyOfFullName(name);
+    if (!hits.length && words.length === 2 && key) {
+      const loose = (await edgar.search(`${words[0]} ${words[1]}`, daysBefore(today, 365 * YEARS_BACK), today, 100)).filter((h) => h.isFund);
+      const byFiler = new Map<string, (typeof loose)[number]>();
+      for (const h of loose) if (!byFiler.has(h.cik) || h.date > byFiler.get(h.cik)!.date) byFiler.set(h.cik, h);
+      const listed = new Set<string>();
+      for (const h of [...byFiler.values()].slice(0, 6)) {
+        const fd = await edgar.formD(h.cik, h.accession);
+        if (fd?.people.some((p) => personKey(p.first, p.middle, p.last) === key)) listed.add(h.cik);
+      }
+      hits = loose.filter((h) => listed.has(h.cik));
+    }
     const fams = new Map<string, FundTie & { spvOnly: boolean }>();
     for (const h of hits) {
       const stem = fundStem(h.name);
@@ -88,6 +104,7 @@ export async function boardSeats(edgar: Edgar, state: State, name: string, today
         cik: h.cik,
         date: h.date,
         role: roleOf(me),
+        state: me.state || undefined,
         others: fd.people
           .filter((p) => p !== me)
           .map((p) => ({ name: displayName(p.first, p.last), key: personKey(p.first, p.middle, p.last) ?? "", role: roleOf(p), title: p.clarification }))

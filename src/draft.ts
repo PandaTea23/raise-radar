@@ -20,7 +20,14 @@ export function templateDraft(f: DraftFacts): Omit<Draft, "to" | "by"> {
   const what = f.joinedBoard ? `joined ${f.company}'s board` : `backed ${f.company}`;
   const pitch = f.me.pitch ? `I'm working on ${f.me.pitch.replace(/\.$/, "")}.` : "[One line on what you're building.]";
   const sign = f.me.name || "[your name]";
-  const blurb = `${sign}: ${f.me.pitch || "[one line on what you're building]"}. ${f.firm ?? "The firm"} just ${f.joinedBoard ? "took a board seat at" : "backed"} ${f.company}, so ${first(f.partner) || "the partner"} looks like the right person to talk to.`;
+  const blurb = `${sign}: ${f.me.pitch || "[one line on what you're building]"}. ${f.firm ?? "The firm"} just ${f.joinedBoard ? "took a board seat at" : "backed"} ${f.company}, so ${first(f.partner) || "the partner who led it"} looks like the right person to talk to.`;
+  if (f.via && !f.partner) {
+    return {
+      subject: `Who at ${f.firm} led ${f.company}?`,
+      body: `Hi ${first(f.via.name)},\n\nI saw ${f.firm} led ${f.company}'s round${f.amount ? ` (${f.amount})` : ""}. ${pitch} Do you know which partner led it, and would you be open to introducing us?\n\nThanks,\n${sign}`,
+      blurb,
+    };
+  }
   if (f.via) {
     return {
       subject: `Intro to ${f.partner} at ${f.firm ?? "their firm"}?`,

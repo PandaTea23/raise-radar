@@ -34,6 +34,7 @@ export function mergeRounds(rounds: Round[]): Round[] {
     for (const f of r.leadFirms) if (!m.leadFirms.includes(f)) m.leadFirms.push(f);
     for (const p of r.namedPartners) if (!m.namedPartners.some((x) => x.name === p.name)) m.namedPartners.push(p);
     if (!m.directors.length) { m.directors = r.directors; m.cik ??= r.cik; m.earlierFilings ??= r.earlierFilings; }
+    if (r.watchedPartners) m.watchedPartners = [...(m.watchedPartners ?? []), ...r.watchedPartners];
     if (r.amountNote === "announced" && r.amountUsd) { m.amountUsd = r.amountUsd; m.amountNote = m.amountNote ? `announced; ${m.amountNote}` : "announced"; }
     m.stage ??= r.stage;
     if (r.company.length > m.company.length && r.sources[0].kind === "sec") m.company = r.company;
@@ -57,10 +58,11 @@ export async function run(cfg: Config, deps: Deps): Promise<RunSummary> {
   }
   const rounds = mergeRounds(found);
   const contacts = await deps.network.contacts();
-  const looked = { secFilings, newsStories, rounds: rounds.length, noLead: 0, seen: 0, filtered: 0 };
+  const looked = { secFilings, newsStories, rounds: rounds.length, noLead: 0, seen: 0, filtered: 0, failed: 0 };
   const alerts: Alert[] = [];
 
   for (const round of rounds) {
+   try {
     const companyId = `company:${round.companyKey}`;
     if (state.hasSeen(round.id) || state.hasSeen(companyId + ":" + round.date.slice(0, 7)) || round.sources.some((s) => state.hasSeen(`url:${s.url}`))) {
       looked.seen++;
@@ -86,8 +88,18 @@ export async function run(cfg: Config, deps: Deps): Promise<RunSummary> {
       }
     }
     const leads = await findLeads(round, edgar, state, cfg.today);
-    const lead = bestLead(leads);
+    let lead = bestLead(leads);
     const watched = round.why.some((w) => w.includes("you watch"));
+    // The partner isn't known but the lead firm is: worth an alert when you know someone at that firm,
+    // who can say which partner led it and introduce you.
+    let firmOnly: Awaited<ReturnType<typeof findPaths>> | undefined;
+    if (!lead && contacts.size) {
+      const firmLead = leads.find((l) => !l.person && l.firm);
+      if (firmLead) {
+        const found = await findPaths(firmLead, contacts, edgar, state, cfg.today);
+        if (found.paths.some((p) => p.strength <= 4)) { lead = firmLead; firmOnly = found; }
+      }
+    }
     if (!lead && !watched) { looked.noLead++; continue; }
 
     const questions: string[] = [];
@@ -95,10 +107,16 @@ export async function run(cfg: Config, deps: Deps): Promise<RunSummary> {
     if (strong.length > 1) questions.push(`More than one person could be the lead (${strong.slice(0, 3).map((l) => l.person).join(", ")}). The draft uses ${strong[0].person}.`);
     if (!lead) questions.push("You watch this company or firm, but no lead partner could be identified yet.");
 
-    const { paths, mutualsUrl } = lead ? await findPaths(lead, contacts, edgar, state, cfg.today) : { paths: [], mutualsUrl: undefined };
+    if (firmOnly) questions.push(`The news says ${lead!.firm} led, but not which partner. Your contact there can tell you.`);
+    const { paths, mutualsUrl } = firmOnly ?? (lead ? await findPaths(lead, contacts, edgar, state, cfg.today) : { paths: [], mutualsUrl: undefined });
     if (lead && !contacts.size) questions.push("No network file yet: add your LinkedIn Connections.csv to network/ to see who you know (see README).");
     const draft = lead ? await makeDraft(draftFacts(cfg.me, round, lead, paths[0]), llm, problems) : undefined;
     alerts.push({ id: round.id, round, leads, paths, draft, mutualsUrl, questions });
+   } catch (e) {
+    // One failed lookup skips one round, never the whole run. It isn't marked seen, so tomorrow tries again.
+    looked.failed++;
+    problems.push(`Skipped ${round.company} today (${(e as Error).message.slice(0, 160)})`);
+   }
   }
 
   alerts.sort((a, b) =>

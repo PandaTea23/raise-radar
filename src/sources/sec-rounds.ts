@@ -22,10 +22,12 @@ export function secRounds(edgar: Edgar, state: State): RoundsSource {
     async find(cfg: Config, since: string): Promise<Round[]> {
       const w = cfg.watch;
       const groups = formDGroups(w.sectors);
-      const picked = new Map<string, { hit: SearchHit; why: string; bySector: boolean }>();
-      const add = (hit: SearchHit, why: string, bySector: boolean) => {
+      const picked = new Map<string, { hit: SearchHit; why: string; bySector: boolean; partners: { key: string; name: string; firm: string }[] }>();
+      const add = (hit: SearchHit, why: string, bySector: boolean, partner?: { key: string; name: string; firm: string }) => {
         const cur = picked.get(hit.accession);
-        if (!cur || (cur.bySector && !bySector)) picked.set(hit.accession, { hit, why, bySector });
+        const partners = [...(cur?.partners ?? []), ...(partner ? [partner] : [])];
+        if (!cur || (cur.bySector && !bySector)) picked.set(hit.accession, { hit, why, bySector, partners });
+        else cur.partners = partners;
       };
       const stateOk = (s?: string) => !w.states.length || (!!s && w.states.includes(s));
 
@@ -43,13 +45,13 @@ export function secRounds(edgar: Edgar, state: State): RoundsSource {
         const partners = await firmPartners(edgar, state, f, cfg.today);
         for (const p of partners.slice(0, 15)) {
           for (const h of await edgar.search(`"${p.name}"`, since, cfg.today, 50)) {
-            if (h.form === "D" && !h.isFund) add(h, `${p.name} of ${f} (you watch ${f}) is on this filing`, false);
+            if (h.form === "D" && !h.isFund) add(h, `${p.name} of ${f} (you watch ${f}) is on this filing`, false, { key: p.key, name: p.name, firm: f });
           }
         }
       }
 
       const rounds: Round[] = [];
-      for (const { hit, why, bySector } of picked.values()) {
+      for (const { hit, why, bySector, partners } of picked.values()) {
         const fd = await edgar.formD(hit.cik, hit.accession);
         if (!fd || fd.isAmendment || fd.industry === "Pooled Investment Fund") continue;
         if (bySector && !groups.includes(fd.industry ?? "")) continue;   // the phrase matched something else on the filing
@@ -61,6 +63,7 @@ export function secRounds(edgar: Edgar, state: State): RoundsSource {
         if (w.ignore.some((x) => fd.name.toLowerCase().includes(x))) continue;
 
         const r = await roundFromFiling(edgar, fd, hit, why);
+        if (partners.length) r.watchedPartners = partners;
         rounds.push(r);
       }
       return rounds;
@@ -113,12 +116,15 @@ export async function roundFromFiling(edgar: Edgar, fd: FormD, hit: SearchHit, w
   };
 }
 
+// Names of investment vehicles that aren't flagged as funds on the filing ("Covenant Land Fund II, LLC").
+const FUNDLIKE = /\b(fund|l\.?p\.?|spv|a series of|co-?invest|investors|ventures|capital partners)\b/i;
+
 /** The SEC filing behind a round seen in the news (same company, within 120 days), or null. */
 export async function findFilingFor(edgar: Edgar, company: string, date: string, today: string): Promise<Round | null> {
   const key = companyKey(company);
   if (!key || key.length < 3) return null;
   const hits = (await edgar.search(`"${company}"`, daysBefore(date, 120), today, 50))
-    .filter((h) => h.form === "D" && !h.isFund && (companyKey(h.name) === key || companyKey(h.name).startsWith(key + " ")))
+    .filter((h) => h.form === "D" && !h.isFund && !FUNDLIKE.test(h.name) && companyKey(h.name) === key)
     .sort((a, b) => b.date.localeCompare(a.date));
   for (const h of hits.slice(0, 2)) {
     const fd = await edgar.formD(h.cik, h.accession);

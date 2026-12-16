@@ -22,7 +22,8 @@ export interface Edgar {
   earlierFormDs(cik: string, before: string, max?: number): Promise<{ accession: string; date: string }[]>;
 }
 
-const GAP_MS = 125;
+const GAP_MS = 125;          // 8 requests a second for filings, under the SEC's 10
+const SEARCH_GAP_MS = 300;   // the full-text search errors more when pushed: about 3 a second
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class SecClient implements Edgar {
@@ -45,7 +46,7 @@ export class SecClient implements Edgar {
   async get(url: string): Promise<string | null> {
     const run = async (): Promise<string | null> => {
       for (let attempt = 0; attempt < 5; attempt++) {
-        const wait = this.last + GAP_MS - Date.now();
+        const wait = this.last + (url.includes("efts.sec.gov") ? SEARCH_GAP_MS : GAP_MS) - Date.now();
         if (wait > 0) await sleep(wait);
         this.last = Date.now();
         this.requests++;
@@ -92,11 +93,20 @@ export class SecClient implements Edgar {
     const out: SearchHit[] = [];
     for (let from = 0; from < max; from += 100) {
       const url = `https://efts.sec.gov/LATEST/search-index?q=${encodeURIComponent(q)}&forms=D&dateRange=custom&startdt=${startdt}&enddt=${enddt}&from=${from}`;
-      const body = await this.get(url);
-      if (!body) break;
-      const data = JSON.parse(body);
-      const hits = data?.hits?.hits;
-      if (!Array.isArray(hits)) throw new Error(`SEC search returned no results list for ${q}`);
+      // The search sometimes answers {"message":"Internal server error"} with a 200, more often when busy:
+      // ask again, waiting longer each time (about 30 s in all before giving up on this one search).
+      let hits: any[] | undefined;
+      let total = 0;
+      for (let attempt = 0; attempt < 5 && !hits; attempt++) {
+        if (attempt) await sleep(2000 * attempt);
+        const body = await this.get(url);
+        if (!body) return out;
+        try {
+          const d = JSON.parse(body);
+          if (Array.isArray(d?.hits?.hits)) { hits = d.hits.hits; total = d.hits.total?.value ?? 0; }
+        } catch { /* ask again */ }
+      }
+      if (!hits) throw new Error(`SEC search gave no usable answer for ${q}`);
       for (const h of hits) {
         const s = h._source ?? {};
         const items: string[] = s.items ?? [];
@@ -111,7 +121,7 @@ export class SecClient implements Edgar {
           isFund: items.some((i) => /^3C/i.test(i)),
         });
       }
-      if (from + 100 >= (data.hits.total?.value ?? 0)) break;
+      if (from + 100 >= total) break;
     }
     return out;
   }

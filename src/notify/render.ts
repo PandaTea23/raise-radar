@@ -33,6 +33,7 @@ export function alertMarkdown(a: Alert, opts: { owner?: string; decide?: boolean
     for (const p of warm.slice(0, 4)) {
       const link = p.via!.url ? ` ([LinkedIn](${p.via!.url}))` : "";
       out.push(`- ${safe(p.via!.name)}: ${safe(p.via!.relation)}${link}`);
+      if (p.check) out.push(`  - ⚠ ${safe(p.check)}`);
     }
   } else if (a.paths.some((p) => p.kind === "cold")) {
     out.push("**No warm path found.** The draft goes straight to the partner.");

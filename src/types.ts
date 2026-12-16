@@ -67,6 +67,7 @@ export interface Round {
   leadFirms: string[];    // firms named as leading the round in the news
   namedPartners: NamedPartner[];
   directors: Director[];  // from the SEC filing
+  watchedPartners?: { key: string; name: string; firm: string }[];   // people on this filing who are partners at a firm you watch
   earlierFilings?: number;
   sources: Source[];
   why: string[];          // why it matched your watch list
@@ -81,6 +82,7 @@ export interface LeadGuess {
   confidence: Confidence;
   joinedBoard: boolean;
   evidence: string[];
+  states?: string[];      // where filings place this person: tells apart people with the same name
 }
 
 export interface Contact {
@@ -97,6 +99,7 @@ export interface Path {
   strength: number;       // 1 = strongest
   via?: Contact & { relation: string };
   evidence: string[];
+  check?: string;         // a caveat to check before using the path, e.g. matched by name only
 }
 
 export interface Draft {
@@ -121,7 +124,7 @@ export interface RunSummary {
   date: string;
   since: string;
   alerts: Alert[];
-  looked: { secFilings: number; newsStories: number; rounds: number; noLead: number; seen: number; filtered: number };
+  looked: { secFilings: number; newsStories: number; rounds: number; noLead: number; seen: number; filtered: number; failed: number };
   problems: string[];
 }
 

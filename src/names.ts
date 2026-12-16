@@ -71,12 +71,13 @@ export function fundStem(name: string): string {
     const lw = words[i].toLowerCase();
     if (lw === "fund" || lw === "funds" || (ROMAN.test(lw) && lw.length > 1) || /^\d{1,3}$/.test(lw)) {
       const generic = words.slice(0, i).every((x) => FUND_TAIL.has(x.toLowerCase()));
-      words = generic && (lw === "fund" || lw === "funds") ? words.slice(0, i + 1) : words.slice(0, i);
+      // "House Fund III" -> "House Fund": a one-word name alone ("House") reads as nothing.
+      words = (generic || i === 1) && (lw === "fund" || lw === "funds") ? words.slice(0, i + 1) : words.slice(0, i);
       break;
     }
   }
   while (words.length > 1 && isTail(words[words.length - 1])) {
-    if (words.length === 2 && /^funds?$/i.test(words[1]) && FUND_TAIL.has(words[0].toLowerCase())) break;
+    if (words.length === 2 && /^funds?$/i.test(words[1])) break;   // "Founders Fund", "House Fund"
     words.pop();
   }
   const out = words.join(" ").replace(/^[\s-]+|[\s-]+$/g, "");
